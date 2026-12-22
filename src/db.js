@@ -299,10 +299,28 @@ CREATE TABLE IF NOT EXISTS installs (
 function run(sql, ...params) { return db.prepare(sql).run(...params); }
 function get(sql, ...params) { return db.prepare(sql).get(...params); }
 function all(sql, ...params) { return db.prepare(sql).all(...params); }
+let txDepth = 0;
 function tx(fn) {
-  db.exec('BEGIN IMMEDIATE');
-  try { const out = fn(); db.exec('COMMIT'); return out; }
-  catch (e) { try { db.exec('ROLLBACK'); } catch {} throw e; }
+  // Re-entrant: a nested tx() (e.g. moveCoins inside an admin approval tx) runs as a
+  // savepoint inside the outer transaction instead of failing to nest BEGIN.
+  const outer = txDepth === 0;
+  txDepth++;
+  if (outer) db.exec('BEGIN IMMEDIATE');
+  else db.exec('SAVEPOINT skp_nested_' + txDepth);
+  try {
+    const out = fn();
+    if (outer) db.exec('COMMIT');
+    else db.exec('RELEASE skp_nested_' + txDepth);
+    txDepth--;
+    return out;
+  } catch (e) {
+    try {
+      if (outer) db.exec('ROLLBACK');
+      else { db.exec('ROLLBACK TO skp_nested_' + txDepth); db.exec('RELEASE skp_nested_' + txDepth); }
+    } catch { /* ignore rollback errors */ }
+    txDepth--;
+    throw e;
+  }
 }
 
 /* ------------------------------ settings ------------------------------ */
