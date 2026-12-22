@@ -206,8 +206,9 @@ route('GET', '/api/feed', (ctx) => {
   const now = U.nowISO();
   let rows;
   let sql = `SELECT p.* FROM posts p JOIN users u ON u.id = p.user_id
-             WHERE p.status = 'published' AND u.is_banned = 0 AND p.type = ?`;
-  const args = [kind === 'reels' ? 'reel' : 'post'];
+             WHERE p.status = 'published' AND u.is_banned = 0 AND `
+    + (kind === 'reels' ? "p.type = 'reel'" : "p.type IN ('text','photo','video','post')");
+  const args = [];
   if (ctx.query.type) { sql += ' AND p.type = ?'; args.push(U.str(ctx.query.type, 10)); }
   if (ctx.query.following === '1' || filter === 'following') {
     if (!viewer) throw err(401, 'Login required');
