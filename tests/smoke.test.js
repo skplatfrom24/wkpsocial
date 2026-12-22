@@ -355,16 +355,18 @@ async function waitForServer() {
       ['withdrawals', '/api/admin/withdrawals'],
       ['settings', '/api/admin/settings'],
       ['api-status', '/api/admin/api-status'],
-      ['audit logs', '/api/admin/audit'],
+      ['audit logs', '/api/admin/audit-logs'],
       ['backup', '/api/admin/backup'],
     ]) {
       const r = await admin.get(url);
-      assert.ok(r.status === 200 || r.status === 404, `${url} responded ${r.status}`);
-      if (r.status === 404) console.log(`   (note: ${url} returned 404)`);
+      assert.strictEqual(r.status, 200, `${url} responded ${r.status} ${r.text.slice(0, 120)}`);
     }
-    const backupPost = await admin.post('/api/admin/backup', {});
+    const exported = await admin.get('/api/admin/backup');
+    assert.ok(exported.json && exported.json.tables && exported.json.tables.settings, 'backup export contains settings table');
+    const backupPost = await admin.post('/api/admin/backup', { action: 'restore', dump: exported.json });
     assert.strictEqual(backupPost.status, 200, backupPost.text.slice(0, 200));
-    ok('admin reporting endpoints + backup');
+    assert.ok(backupPost.json.restored > 0, `backup restore applied (${backupPost.json.restored} rows)`);
+    ok('admin reporting endpoints + backup export/restore');
 
     /* ---------------- 13. logout ---------------- */
     await owner.post('/api/auth/logout');
