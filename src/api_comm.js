@@ -102,8 +102,8 @@ route('POST', '/api/chat/messages/:userId', (ctx) => {
 
 /* ================================ SHOP ================================ */
 const CATEGORIES = [
-  { key: 'women', label: 'Women Fashion', emoji: '👗' },
-  { key: 'kids', label: 'Kids Fashion', emoji: '🧸' },
+  { key: 'women_fashion', label: 'Women Fashion', emoji: '👗' },
+  { key: 'kids_fashion', label: 'Kids Fashion', emoji: '🧸' },
   { key: 'electronics', label: 'Electronics', emoji: '📱' },
   { key: 'home', label: 'Home & Kitchen', emoji: '🏠' },
   { key: 'beauty', label: 'Beauty & Care', emoji: '💄' },
