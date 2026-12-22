@@ -129,6 +129,7 @@
         await api('/api/auth/signup', { method: 'POST', body: {
           name: qs('#s-name').value.trim(), email: id, password: pw, confirm: pw2,
           gender, refer_code: qs('#s-ref').value.trim(), identifier: id,
+          terms: true, // the form states "By continuing you agree to our Terms & Privacy Policy"
         } });
         toast('Welcome to SKP!');
         await boot(true);
