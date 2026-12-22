@@ -252,7 +252,7 @@ async function waitForServer() {
     }
     const kyc = await owner.post('/api/kyc', kycUpload);
     assert.strictEqual(kyc.status, 200, kyc.text.slice(0, 200));
-    assert.strictEqual((await owner.get('/api/me')).json.user.kyc_status, 'pending');
+    assert.strictEqual((await owner.get('/api/auth/me')).json.user.kyc_status, 'pending');
     const docRes = await fetch(BASE + kycUpload.nid_front);
     assert.strictEqual(docRes.status, 403, 'private KYC document is not publicly readable');
     ok('KYC submission with private documents');
@@ -263,7 +263,7 @@ async function waitForServer() {
     assert.ok(myKyc, 'admin sees pending KYC');
     const kycApprove = await admin.post(`/api/admin/kyc/${myKyc.id}/approve`, { note: 'clear' });
     assert.strictEqual(kycApprove.status, 200, kycApprove.text.slice(0, 200));
-    assert.strictEqual((await owner.get('/api/me')).json.user.kyc_status, 'approved');
+    assert.strictEqual((await owner.get('/api/auth/me')).json.user.kyc_status, 'approved');
     ok('admin KYC approval');
 
     const earnings = (await owner.get('/api/earnings')).json.earnings_cents;
