@@ -203,11 +203,13 @@ async function waitForServer() {
     assert.ok(stats.json.users && stats.json.users.female >= 2 && stats.json.users.male >= 1, 'stats count users');
     ok('admin dashboard stats');
 
+    const beforeTopUp = (await male.get('/api/wallet')).json.coins;
     const addCoins = await admin.post(`/api/admin/users/${maleId}/coins`, { delta: 5000, note: 'smoke test load' });
     assert.strictEqual(addCoins.status, 200, addCoins.text.slice(0, 200));
     const w1 = await male.get('/api/wallet');
-    assert.strictEqual(w1.json.coins, 5000, 'coins credited to male wallet');
-    ok('admin coin top-up');
+    const baseCoins = beforeTopUp + 5000;
+    assert.strictEqual(w1.json.coins, baseCoins, 'coins credited to male wallet');
+    ok('admin coin top-up', `balance=${baseCoins}`);
 
     /* ---------------- 5. deposits, manual approval, gift, convert ---------------- */
     const noKycWithdraw = await owner.post('/api/wallet/withdraw', { amount: 5, currency: 'BDT', method: 'bkash', account: '01700000000' });
@@ -218,18 +220,18 @@ async function waitForServer() {
     assert.strictEqual(dep.status, 200, dep.text.slice(0, 200));
     const depId = dep.json.id;
     const coinsAfterManual = (await male.get('/api/wallet')).json.coins;
-    assert.strictEqual(coinsAfterManual, 5000, 'coins are not added before admin approval');
+    assert.strictEqual(coinsAfterManual, baseCoins, 'coins are not added before admin approval');
     ok('manual deposit pending (no auto coins)');
 
     const approve = await admin.post(`/api/admin/deposits/${depId}/approve`, { note: 'verified' });
     assert.strictEqual(approve.status, 200, approve.text.slice(0, 200));
     const coinsAfterApprove = (await male.get('/api/wallet')).json.coins;
-    assert.ok(coinsAfterApprove > 5000, `deposit coins credited (${coinsAfterApprove})`);
+    assert.ok(coinsAfterApprove > baseCoins, `deposit coins credited (${coinsAfterApprove})`);
     ok('admin deposit approval credits coins');
 
     const giftCat = cfg.json.gifts;
-    const gift = giftCat[0];
-    const send = await male.post('/api/gifts/send', { to_user_id: femaleId, gift_key: gift.key, qty: 50, source: 'profile' });
+    const gift = giftCat.find((g) => g.key === 'diamond') || giftCat[giftCat.length - 1];
+    const send = await male.post('/api/gifts/send', { to_user_id: femaleId, gift_key: gift.key, qty: 1, source: 'profile' });
     assert.strictEqual(send.status, 200, send.text.slice(0, 200));
     ok('male sends gift to female creator', `gift=${gift.key}`);
 
@@ -299,7 +301,7 @@ async function waitForServer() {
     const end = await male.post(`/api/calls/${callId}/end`);
     assert.strictEqual(end.status, 200, end.text.slice(0, 200));
     const walletAfterCall = await male.get('/api/wallet');
-    assert.ok(walletAfterCall.json.coins < 5000, `call deducted coins (${walletAfterCall.json.coins})`);
+    assert.ok(walletAfterCall.json.coins < baseCoins, `call deducted coins (${walletAfterCall.json.coins})`);
     ok('server-side call billing (ring → accept → tick → end)');
 
     /* ---------------- 9. shopping (female only) ---------------- */
@@ -333,7 +335,8 @@ async function waitForServer() {
     assert.strictEqual(live.status, 200, live.text.slice(0, 200));
     const join = await male.post(`/api/live/${live.json.id}/join`);
     assert.strictEqual(join.status, 200, join.text.slice(0, 200));
-    const liveGift = await male.post(`/api/live/${live.json.id}/gift`, { gift_key: gift.key, qty: 1 });
+    const rose = giftCat.find((g) => g.key === 'rose') || giftCat[0];
+    const liveGift = await male.post(`/api/live/${live.json.id}/gift`, { gift_key: rose.key, qty: 1 });
     assert.strictEqual(liveGift.status, 200, liveGift.text.slice(0, 200));
     const liveEnd = await owner.post(`/api/live/${live.json.id}/end`);
     assert.strictEqual(liveEnd.status, 200, liveEnd.text.slice(0, 200));
