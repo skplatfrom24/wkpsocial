@@ -266,7 +266,7 @@ async function waitForServer() {
     assert.strictEqual((await owner.get('/api/auth/me')).json.user.kyc_status, 'approved');
     ok('admin KYC approval');
 
-    const earnings = (await owner.get('/api/earnings')).json.earnings_cents;
+    const earnings = (await owner.get('/api/earnings')).json.available_cents;
     const wdAmount = Math.min(5, Math.floor(earnings / 100));
     assert.ok(wdAmount >= 5, `creator earnings sufficient for withdrawal (${earnings})`);
     const wd = await owner.post('/api/wallet/withdraw', { amount: wdAmount, currency: 'BDT', method: 'bkash', account: '01700000000' });
