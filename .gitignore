@@ -1,0 +1,5 @@
+node_modules/
+# Runtime SQLite database and uploads are generated per environment, never committed
+data/
+.env
+*.log
