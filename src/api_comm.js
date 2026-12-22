@@ -167,7 +167,7 @@ route('DELETE', '/api/shop/cart/:id', (ctx) => {
 });
 
 route('POST', '/api/shop/orders', (ctx) => {
-  if (!C.flag('feature_shop')) throw err(403, 'Shopping is currently disabled');
+  if (!C.flag('feature_shopping')) throw err(403, 'Shopping is currently disabled');
   const u = requireFemale(ctx);
   const b = ctx.body || {};
   const address = U.str(b.address, 400);
