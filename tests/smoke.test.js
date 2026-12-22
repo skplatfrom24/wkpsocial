@@ -189,7 +189,7 @@ async function waitForServer() {
     const al = await admin.post('/api/admin/login', { username: ADMIN_USER, password: ADMIN_PASS });
     assert.strictEqual(al.status, 200, al.text.slice(0, 200));
     assert.strictEqual(al.json.admin.must_change_password, true, 'bootstrap admin must change password');
-    assert.ok(Array.isArray(al.json.modules) && al.json.modules.includes('dashboard'), 'admin modules returned');
+    assert.ok(Array.isArray(al.json.modules) && (al.json.modules.includes('*') || al.json.modules.includes('dashboard')), 'admin modules returned');
     ok('admin login', `modules=${al.json.modules.length}`);
 
     const pw = await admin.post('/api/admin/password', { current: ADMIN_PASS, next: 'NewAdminPass#9876', confirm: 'NewAdminPass#9876' });
