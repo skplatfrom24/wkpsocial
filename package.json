@@ -5,7 +5,7 @@
   "description": "SKP — Shahin Khan Platform: social, creator earning, shopping, gaming, chat & calling platform",
   "main": "server.js",
   "scripts": {
-    "start": "node server.js",
+    "start": "node src/server.js",
     "test": "node tests/smoke.test.js"
   },
   "engines": {
