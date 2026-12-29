@@ -139,12 +139,11 @@
 
   /* ========================================================== SHELL ========================================================== */
   const NAV_FOR = (gender) => {
-    const items = [
-      { id: 'home', label: 'Home', ic: '🏠', hash: '#/home' },
-      { id: 'reels', label: 'Reels', ic: '🎬', hash: '#/reels' },
-    ];
+    const items = [{ id: 'home', label: 'Home', ic: '🏠', hash: '#/home' }];
     if (gender === 'female' && S.cfg.features.shopping) items.push({ id: 'shop', label: 'Shopping', ic: '🛍️', hash: '#/shop' });
+    if (gender !== 'female' && S.cfg.features.chat) items.push({ id: 'chats', label: 'Message', ic: '💬', hash: '#/chats' });
     if (S.cfg.features.gaming) items.push({ id: 'games', label: 'Gaming', ic: '🎮', hash: '#/games' });
+    if (S.cfg.features.reels) items.push({ id: 'reels', label: 'Reels', ic: '🎬', hash: '#/reels' });
     items.push({ id: 'profile', label: 'Profile', ic: '👤', hash: '#/profile' });
     return items;
   };
@@ -174,6 +173,12 @@
 
   /* ============================================================ HOME ============================================================ */
   function emptyNote(text, icon) { return `<div class="empty"><div class="empty-ic">${icon || '✨'}</div><p>${esc(text)}</p></div>`; }
+  const REACTIONS = [['like', '❤️', 'Like'], ['love', '😍', 'Love'], ['haha', '😂', 'Haha'], ['wow', '😮', 'Wow'], ['sad', '😢', 'Sad'], ['angry', '😡', 'Angry']];
+  const RX_ICON = {}; REACTIONS.forEach((r) => { RX_ICON[r[0]] = r[1]; });
+  function rxSummary(p) {
+    const rx = p.reactions || {};
+    return REACTIONS.filter((r) => rx[r[0]] > 0).map((r) => `${r[1]} ${num(rx[r[0]])}`).join(' · ');
+  }
   function postCard(p, ctx) {
     const media = (p.media || []);
     const imgs = media.filter((mm) => mm.kind !== 'video');
@@ -189,10 +194,14 @@
         ${ctx && ctx.own ? `<button class="icon-btn sm" data-act="post-menu" data-id="${p.id}">⋯</button>` : ''}
       </div>
       ${p.body ? `<div class="post-body">${esc(p.body)}</div>` : ''}
+      ${(p.feeling || p.location_tag || p.tagged) ? `<div class="post-meta">${p.feeling ? `— feeling ${esc(p.feeling)}` : ''}${p.location_tag ? ` 📍 ${esc(p.location_tag)}` : ''}${p.tagged ? ` 👥 with ${esc(p.tagged)}` : ''}</div>` : ''}
       ${imgs.length ? `<div class="post-media g${Math.min(imgs.length, 4)}">${imgs.slice(0, 6).map((mm) => `<img src="${esc(mm.url)}" loading="lazy" alt="Post photo">`).join('')}</div>` : ''}
       ${videos.length ? videos.slice(0, 2).map((mm) => `<video class="post-video" src="${esc(mm.url)}" controls playsinline preload="metadata"></video>`).join('') : ''}
+      ${rxSummary(p) ? `<div class="rx-sum" data-rxsum="${p.id}">${rxSummary(p)}</div>` : ''}
       <div class="post-actions">
-        <button class="act ${p.liked ? 'on' : ''}" data-act="like" data-id="${p.id}">${p.liked ? '❤️' : '🤍'} <span>${num(p.likes)}</span></button>
+        <button class="act ${p.my_reaction ? 'on' : ''}" data-act="like" data-id="${p.id}">${p.my_reaction ? RX_ICON[p.my_reaction] : '🤍'} <span>${num(p.likes)}</span></button>
+        <button class="act" data-act="react-pick" data-id="${p.id}" title="Choose reaction">😊+</button>
+        <button class="act" data-act="comments-open" data-id="${p.id}">💬 <span>${num(p.comments_count || 0)}</span></button>
         <button class="act" data-act="gift-open" data-to="${a.id}" data-src="post">🎁 Gift</button>
         ${a.id && a.id !== S.me.id ? `<button class="act" data-act="msg-open" data-to="${a.id}">💬 Message</button>` : ''}
         <span class="act muted">👁 ${num(p.views)}</span>
@@ -207,9 +216,10 @@
     const [pop, feed] = await Promise.all([api('/api/popular'), api('/api/feed?kind=home')]);
     const cards = [];
     if (isFemale) {
-      cards.push(`<button class="pcard create" data-act="composer-open"><div class="pcard-av create-plus">＋</div><span>Create Post</span></button>`);
+      cards.push(`<button class="pcard create" data-act="composer-open" data-kind="post"><div class="pcard-av create-plus">＋</div><span>Create Post</span></button>`);
+      cards.push(`<button class="pcard create reel" data-act="composer-open" data-kind="reel"><div class="pcard-av create-plus">🎬</div><span>Upload Reel</span></button>`);
     }
-    pop.users.forEach((u) => {
+    pop.users.filter((u) => u.gender === 'female').slice(0, 6).forEach((u) => {
       cards.push(`<a class="pcard" href="#/u/${u.id}">
         <span class="pcard-avwrap"><span class="pcard-av">${u.avatar_url ? `<img src="${esc(u.avatar_url)}" alt="">` : esc(u.name.slice(0, 1))}</span>${u.online ? '<span class="dot-on"></span>' : ''}</span>
         <span class="pcard-name">${esc(u.name.split(' ')[0])}</span>${levelBadge(u.level)}</a>`);
@@ -217,15 +227,8 @@
     const banner = (S.cfg.banners || [])[0];
     const feedHtml = feed.items.map((p) => postCard(p, { own: p.user_id === S.me.id })).join('');
     const html = `
-      ${isFemale && S.cfg.features.calls ? '' : ''}
-      <div class="quick-write card" data-act="composer-open" role="button" tabindex="0">
-        ${S.me.avatar_url ? `<img class="avatar" src="${esc(S.me.avatar_url)}" alt="">` : `<div class="avatar ph">${esc(S.me.name.slice(0, 1))}</div>`}
-        <span class="qw-text">${isFemale ? "Write a post, add photo, video or reel…" : 'Discover creators on SKP…'}</span>
-        ${isFemale ? '<span class="btn-primary sm">Create</span>' : ''}
-      </div>
-      <section class="block">
-        <div class="block-head"><h3>Popular Profiles</h3><a class="link" href="#/discover">See all</a></div>
-        <div class="rail scroll-x">${cards.join('')}</div>
+      <section class="block home-actions">
+        <div class="rail scroll-x" id="home-actions-rail">${cards.join('')}</div>
       </section>
       ${banner ? `<a class="banner" href="${esc(banner.link_url || '#/home')}" data-act="ad-click" data-id="${banner.id}"><img src="${esc(banner.image_url)}" alt=""><span class="banner-t">${esc(banner.title || '')}</span></a>` : ''}
       ${(feed.ads || []).map((ad) => `<div class="card ad"><div class="ad-tag">Sponsored</div><h4>${esc(ad.title || '')}</h4>${ad.image_url ? `<img class="ad-img" src="${esc(ad.image_url)}" alt="">` : ''}<p>${esc(ad.body || '')}</p><button class="btn-ghost sm" data-act="ad-cta" data-id="${ad.id}" data-url="${esc(ad.cta_url || '')}">${esc(ad.cta_label || 'Learn more')}</button></div>`).join('')}
@@ -239,35 +242,55 @@
 
   /* ========================================================= COMPOSER ========================================================= */
   let composerState = null;
-  function openComposer() {
+  function openComposer(kind) {
     if (S.me.gender !== 'female') return toast('Only female creators can create posts', true);
-    composerState = { kind: 'post', files: [], urls: [], body: '', progress: 0, busy: false };
+    composerState = { kind: kind === 'reel' ? 'reel' : 'text', files: [], urls: [], body: '', progress: 0, busy: false, meta: { location: null, tag: null, feeling: null } };
     sheet(composerHtml());
     renderComposerBody();
   }
   function composerHtml() {
     return `<div class="sheet-head"><h3>Create post</h3><button class="icon-btn" data-close="1">✕</button></div>
       <div class="sheet-body">
-        <div class="seg" id="comp-tabs">
-          <button data-act="comp-tab" data-v="text" class="on">Write Text</button>
-          <button data-act="comp-tab" data-v="photo">Add Photo</button>
-          <button data-act="comp-tab" data-v="video">Add Video</button>
-          <button data-act="comp-tab" data-v="reel">Create Reel</button>
+        <div class="comp-top">
+          ${S.me.avatar_url ? `<img class="avatar" src="${esc(S.me.avatar_url)}" alt="">` : `<div class="avatar ph">${esc(S.me.name.slice(0, 1))}</div>`}
+          <div><b>${esc(S.me.name)}</b>
+            <select class="input sm" id="comp-audience" aria-label="Privacy"><option value="public">🌍 Public</option><option value="followers">👥 Followers</option><option value="private">🔒 Only Me</option></select></div>
         </div>
         <label class="field"><span id="comp-caption-label">What's on your mind?</span>
-          <textarea class="input" id="comp-body" rows="4" maxlength="3000" placeholder="Write a caption…"></textarea></label>
+          <textarea class="input" id="comp-body" rows="5" maxlength="3000" placeholder="Write a caption…"></textarea></label>
+        <div id="comp-meta"></div>
         <div id="comp-attach"></div>
         <div id="comp-progress"></div>
-        <div class="sheet-actions"><button class="btn-ghost" data-close="1">Cancel</button><button class="btn-primary" data-act="comp-publish" id="comp-publish">Post</button></div>
+        <div class="comp-icons">
+          <button data-act="comp-tab" data-v="photo">📷<span>Photo</span></button>
+          <button data-act="comp-tab" data-v="video">🎥<span>Video</span></button>
+          <button data-act="comp-tab" data-v="live">🔴<span>Live</span></button>
+          <button data-act="comp-meta-open" data-m="location">📍<span>Location</span></button>
+          <button data-act="comp-meta-open" data-m="tag">👥<span>Tag</span></button>
+          <button data-act="comp-meta-open" data-m="feeling">😊<span>Feeling</span></button>
+          <button data-act="comp-tab" data-v="reel">🎬<span>Reel</span></button>
+        </div>
+        <div class="sheet-actions"><button class="btn-ghost" data-close="1">Cancel</button><button class="btn-primary" data-act="comp-publish" id="comp-publish">Publish Post</button></div>
       </div>`;
+  }
+  function renderComposerMeta() {
+    const m = composerState.meta; const box = qs('#comp-meta'); if (!box) return;
+    let h = '';
+    if (m.location !== null) h += `<label class="field"><span>📍 Location</span><input class="input" id="comp-loc" maxlength="120" placeholder="e.g. Dhaka, Bangladesh" value="${esc(m.location || '')}"></label>`;
+    if (m.tag !== null) h += `<label class="field"><span>👥 Tag people</span><input class="input" id="comp-tag" maxlength="300" placeholder="@riha, @nusrat" value="${esc(m.tag || '')}"></label>`;
+    if (m.feeling !== null) h += `<label class="field"><span>😊 Feeling</span><select class="input" id="comp-feeling">${['', 'happy', 'loved', 'sad', 'excited', 'blessed', 'relaxed', 'angry'].map((v) => `<option value="${v}"${m.feeling === v ? ' selected' : ''}>${v ? v[0].toUpperCase() + v.slice(1) : '— select —'}</option>`).join('')}</select></label>`;
+    box.innerHTML = h;
+    const b = (id, key, ev) => { const el = qs('#' + id); if (el) el.addEventListener(ev || 'input', () => { m[key] = el.value; }); };
+    b('comp-loc', 'location'); b('comp-tag', 'tag'); b('comp-feeling', 'feeling', 'change');
   }
   function renderComposerBody() {
     const st = composerState;
-    qsa('#comp-tabs button').forEach((b) => b.classList.toggle('on', (b.dataset.v === 'text' && st.kind === 'post') || (b.dataset.v === 'photo' && st.kind === 'photo') || (b.dataset.v === 'video' && st.kind === 'video') || (b.dataset.v === 'reel' && st.kind === 'reel')));
+    qsa('.comp-icons [data-act="comp-tab"]').forEach((b) => b.classList.toggle('on', b.dataset.v === st.kind));
     const box = qs('#comp-attach');
     const capLabel = qs('#comp-caption-label');
     const pub = qs('#comp-publish');
-    pub.textContent = st.kind === 'reel' ? 'Publish Reel' : 'Post';
+    pub.textContent = st.kind === 'reel' ? 'Publish Reel' : 'Publish Post';
+    renderComposerMeta();
     if (st.kind === 'text' || st.kind === 'post') { capLabel.textContent = "What's on your mind?"; box.innerHTML = ''; return; }
     if (st.kind === 'photo') {
       capLabel.textContent = 'Caption';
@@ -308,12 +331,13 @@
     st.busy = true; qs('#comp-publish').textContent = 'Publishing…';
     try {
       const media = st.urls.map((url) => ({ url, kind: (st.kind === 'photo') ? 'image' : (st.kind === 'reel' ? 'video' : st.kind === 'video' ? 'video' : 'image') }));
-      await api('/api/posts', { method: 'POST', body: { type: st.kind === 'text' ? 'post' : type, body, media, hashtags, audience: 'public' } });
+      const pick = (id) => (qs('#' + id) ? qs('#' + id).value.trim() : '');
+      await api('/api/posts', { method: 'POST', body: { type: st.kind === 'text' ? 'post' : type, body, media, hashtags, audience: pick('comp-audience') || 'public', feeling: pick('comp-feeling') === '— select —' ? '' : pick('comp-feeling'), location_tag: pick('comp-loc'), tagged: pick('comp-tag') } });
       closeSheet();
       toast(st.kind === 'reel' ? 'Reel published!' : 'Post published!');
       go('#/home');
       if (location.hash === '#/home') render();
-    } catch (err) { toast(err.message, true); st.busy = false; qs('#comp-publish').textContent = 'Post'; }
+    } catch (err) { toast(err.message, true); st.busy = false; qs('#comp-publish').textContent = st.kind === 'reel' ? 'Publish Reel' : 'Publish Post'; }
   }
 
   /* ============================================================ REELS ============================================================ */
@@ -992,6 +1016,44 @@
     try { await api('/api/pwa/installed', { method: 'POST', body: { installed: true, standalone: true } }); } catch (e) {}
   });
 
+  function startLiveSheet() {
+    if (S.me.gender !== 'female') return toast('Only female creators can go live', true);
+    if (!S.cfg.features.live) return toast('Live streaming is currently disabled', true);
+    sheet(`<div class="sheet-head"><h3>Go Live</h3><button class="icon-btn" data-close="1">✕</button></div>
+      <div class="sheet-body"><label class="field"><span>Live title</span><input class="input" id="live-title" maxlength="80" placeholder="Friday night chat"></label>
+      <div class="sheet-actions"><button class="btn-ghost" data-close="1">Cancel</button><button class="btn-primary" data-act="live-start">Start Live</button></div></div>`);
+  }
+  async function applyReaction(id, rx) {
+    try {
+      const r = await api('/api/posts/' + id + '/like', { method: 'POST', body: { reaction: rx } });
+      qsa('[data-act=like][data-id="' + id + '"]').forEach((b) => {
+        b.classList.toggle('on', r.liked);
+        b.innerHTML = (r.liked ? RX_ICON[r.reaction] : '🤍') + ' <span>' + num(r.likes) + '</span>';
+      });
+      // refresh reaction breakdown + post object cache
+      try {
+        const d = await api('/api/feed?kind=home&limit=50');
+        const p = (d.items || []).find((x) => x.id === Number(id));
+        const sum = qs('[data-rxsum="' + id + '"]');
+        if (p && sum) sum.textContent = rxSummary(p);
+      } catch (e2) {}
+      if (r.liked) toast(r.charged ? `Reacted ${RX_ICON[r.reaction]} (−${r.charged} coin)` : `Reacted ${RX_ICON[r.reaction]}`);
+    } catch (e) { toast(e.message, true); }
+  }
+  async function openComments(id) {
+    sheet(`<div class="sheet-head"><h3>Comments</h3><button class="icon-btn" data-close="1">✕</button></div>
+      <div class="sheet-body"><div id="cm-list" class="cm-list"><div class="muted">Loading…</div></div>
+      <div class="cm-input"><input class="input" id="cm-body" maxlength="1000" placeholder="Write a comment…"><button class="btn-primary sm" data-act="comment-send" data-id="${id}">Send</button></div></div>`);
+    await loadComments(id);
+  }
+  async function loadComments(id) {
+    try {
+      const d = await api('/api/posts/' + id + '/comments');
+      const box = qs('#cm-list'); if (!box) return;
+      box.innerHTML = d.items.length ? d.items.map((c) => `<div class="cm-row">${c.author.avatar_url ? `<img class="avatar sm" src="${esc(c.author.avatar_url)}" alt="">` : `<div class="avatar ph sm">${esc((c.author.name || '?').slice(0, 1))}</div>`}<div><b>${esc(c.author.name)}</b><div class="cm-b">${esc(c.body)}</div></div></div>`).join('') : '<div class="muted">No comments yet. Be the first!</div>';
+    } catch (e) { const box = qs('#cm-list'); if (box) box.innerHTML = `<div class="muted">${esc(e.message)}</div>`; }
+  }
+
   /* ============================================================ ACTIONS ============================================================ */
   const actions = {
     'auth-tab': (el) => { S.tab = el.dataset.v; renderAuth(); },
@@ -1005,21 +1067,30 @@
         closeSheet(); toast(r.dev_token ? `Reset token: ${r.dev_token}` : 'Reset instructions sent'); }
       catch (e) { toast(e.message, true); }
     },
-    'composer-open': () => openComposer(),
+    'composer-open': (el) => openComposer(el && el.dataset ? el.dataset.kind : null),
     'comp-tab': (el) => {
-      if (composerState.kind !== 'text') composerState.urls = [];
       const v = el.dataset.v;
-      composerState.kind = v === 'text' ? 'text' : v;
+      if (v === 'live') { closeSheet(); return startLiveSheet(); }
+      if (composerState.kind !== 'text' && composerState.kind !== v) composerState.urls = [];
+      composerState.kind = v;
       renderComposerBody();
+    },
+    'comp-meta-open': (el) => {
+      const m = el.dataset.m;
+      composerState.meta[m] = composerState.meta[m] === null ? '' : null;
+      el.classList.toggle('on', composerState.meta[m] !== null);
+      renderComposerMeta();
+      if (composerState.meta[m] !== null) { const f = qs('#comp-' + (m === 'feeling' ? 'feeling' : m === 'location' ? 'loc' : 'tag')); if (f) f.focus(); }
     },
     'comp-pick': () => { const f = qs('#comp-file'); if (f) f.click(); },
     'comp-remove': (el) => { composerState.urls.splice(Number(el.dataset.i), 1); renderComposerBody(); },
     'comp-publish': () => { if (!composerState.busy) publishPost(); },
     'post-menu': (el) => {
       const id = el.dataset.id;
+      const pk = S.cfg.boost_packages || [];
       sheet(`<div class="sheet-head"><h3>Post options</h3><button class="icon-btn" data-close="1">✕</button></div>
         <div class="sheet-body"><button class="btn-ghost" data-act="post-edit" data-id="${id}">Edit caption</button>
-        <button class="btn-ghost" data-act="post-boost" data-id="${id}">Boost post (coins)</button>
+        <div class="boost-pkgs"><b>🚀 Boost this post</b>${pk.map((b) => `<button class="btn-ghost" data-act="post-boost" data-id="${id}" data-pkg="${b.package}">${b.coins} coins — ${b.hours} hour${b.hours > 1 ? 's' : ''}</button>`).join('')}</div>
         <button class="btn-ghost" data-act="post-delete" data-id="${id}">Delete post</button></div>`);
     },
     'post-edit': async (el) => {
@@ -1029,24 +1100,34 @@
       catch (e) { toast(e.message, true); }
     },
     'post-boost': async (el) => {
-      try { await api('/api/posts/' + el.dataset.id + '/boost', { method: 'POST', body: { coins: 50, days: 3 } }); closeSheet(); toast('Post boosted'); render(); }
-      catch (e) { toast(e.message, true); }
+      try {
+        const r = await api('/api/posts/' + el.dataset.id + '/boost', { method: 'POST', body: { package: Number(el.dataset.pkg || 0) } });
+        closeSheet(); toast(`Post boosted for ${r.hours} hour${r.hours > 1 ? 's' : ''} (−${r.cost} coins)`); render();
+      } catch (e) { toast(e.message, true); }
+    },
+    'react-pick': (el) => {
+      const id = el.dataset.id;
+      sheet(`<div class="sheet-head"><h3>React</h3><button class="icon-btn" data-close="1">✕</button></div>
+        <div class="sheet-body"><div class="rx-bar">${REACTIONS.map((r) => `<button class="rx-btn" data-act="react-send" data-id="${id}" data-r="${r[0]}" title="${r[2]}">${r[1]}</button>`).join('')}</div></div>`);
+    },
+    'react-send': (el) => { closeSheet(); applyReaction(el.dataset.id, el.dataset.r); },
+    'comments-open': (el) => openComments(el.dataset.id),
+    'comment-send': async (el) => {
+      const id = el.dataset.id; const inp = qs('#cm-body'); const body = (inp && inp.value.trim()) || '';
+      if (!body) return toast('Write a comment', true);
+      try {
+        const r = await api('/api/posts/' + id + '/comments', { method: 'POST', body: { body } });
+        inp.value = '';
+        qsa('[data-act="comments-open"][data-id="' + id + '"] span').forEach((sp) => { sp.textContent = num(r.comments_count); });
+        await loadComments(id);
+      } catch (e) { toast(e.message, true); }
     },
     'post-delete': async (el) => {
       if (!window.confirm('Delete this post?')) return;
       try { await api('/api/posts/' + el.dataset.id, { method: 'DELETE' }); closeSheet(); toast('Post deleted'); render(); }
       catch (e) { toast(e.message, true); }
     },
-    like: async (el) => {
-      try { const r = await api('/api/posts/' + el.dataset.id + '/like', { method: 'POST' });
-        qsa('[data-act=like][data-id="' + el.dataset.id + '"]').forEach((b) => {
-          b.classList.toggle('on', r.liked);
-          const sp = b.querySelector('span'); if (sp) sp.textContent = r.liked ? '❤️' : '🤍';
-          const small = b.querySelector('small'); if (small) small.textContent = num(r.likes);
-          const cnt = b.querySelector('span + span'); if (cnt) cnt.textContent = num(r.likes);
-        });
-      } catch (e) { toast(e.message, true); }
-    },
+    like: (el) => applyReaction(el.dataset.id, 'like'),
     'gift-open': (el) => openGiftSheet(el.dataset.to, el.dataset.src),
     'gift-send': (el) => sendGift(el.dataset.key, el.dataset.to, el.dataset.src),
     'msg-open': (el) => openChatWith(el.dataset.to),
@@ -1122,7 +1203,7 @@
     },
     'game-open': (el) => openGame(el.dataset.key),
     'game-play': (el) => playGame(el.dataset.key),
-    'live-start': () => startLive(),
+    'live-start': () => startLive((qs('#live-title') && qs('#live-title').value.trim()) || 'Live on SKP'),
     'live-end': async (el) => {
       try { await api('/api/live/' + el.dataset.id + '/end', { method: 'POST' }); toast('Stream ended'); loadLive(); }
       catch (e) { toast(e.message, true); }
