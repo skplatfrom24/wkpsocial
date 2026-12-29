@@ -313,6 +313,7 @@ CREATE TABLE IF NOT EXISTS installs (
   const add = (t, c, ddl) => { if (!cols(t).includes(c)) db.exec(`ALTER TABLE ${t} ADD COLUMN ${ddl}`); };
   add('users', 'warning_count', 'warning_count INTEGER NOT NULL DEFAULT 0');
   add('users', 'warning_at', 'warning_at TEXT');
+  add('users', 'earn_micro_cents', 'earn_micro_cents INTEGER NOT NULL DEFAULT 0');
   add('likes', 'reaction', "reaction TEXT NOT NULL DEFAULT 'like'");
   add('posts', 'feeling', "feeling TEXT NOT NULL DEFAULT ''");
   add('posts', 'location_tag', "location_tag TEXT NOT NULL DEFAULT ''");
@@ -501,6 +502,18 @@ function moveEarnings(userId, deltaCents, type, ref, meta) {
   });
 }
 
+/** Accrue fractional-cent creator earnings (1/1000 cent units); rolls whole cents into earnings_cents. */
+function creditEarningsMicros(userId, micros, type, ref, meta) {
+  const add = Math.round(micros);
+  if (!(add > 0)) return;
+  const u = get('SELECT id, earn_micro_cents FROM users WHERE id = ?', userId);
+  if (!u) return;
+  const total = (u.earn_micro_cents || 0) + add;
+  const cents = Math.floor(total / 1000);
+  run('UPDATE users SET earn_micro_cents = ? WHERE id = ?', total - cents * 1000, userId);
+  if (cents > 0) moveEarnings(userId, cents, type, ref, meta);
+}
+
 function notify(userId, title, body, type = 'system', link = '') {
   run('INSERT INTO notifications(user_id,title,body,type,link,created_at) VALUES (?,?,?,?,?,?)',
     userId, title, body || '', type, link || '', U.nowISO());
@@ -515,5 +528,5 @@ seed();
 
 module.exports = {
   db, DATA_DIR, UPLOAD_DIR, run, get, all, tx, settings, setSetting, invalidateSettings,
-  addTransaction, moveCoins, moveEarnings, notify, audit, DEFAULT_SETTINGS,
+  addTransaction, moveCoins, moveEarnings, creditEarningsMicros, notify, audit, DEFAULT_SETTINGS,
 };
