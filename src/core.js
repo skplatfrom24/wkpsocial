@@ -151,10 +151,18 @@ function postOut(p, viewer) {
   const author = D.get('SELECT * FROM users WHERE id = ?', p.user_id);
   let liked = false;
   if (viewer) liked = !!D.get('SELECT 1 AS x FROM likes WHERE post_id = ? AND user_id = ?', p.id, viewer.id);
+  const rxRows = D.all('SELECT reaction, COUNT(*) AS n FROM likes WHERE post_id = ? GROUP BY reaction', p.id);
+  const reactions = {};
+  rxRows.forEach((r) => { reactions[r.reaction || 'like'] = r.n; });
+  let myReaction = null;
+  if (viewer) { const row = D.get('SELECT reaction FROM likes WHERE post_id = ? AND user_id = ?', p.id, viewer.id); myReaction = row ? (row.reaction || 'like') : null; }
+  const cc = D.get('SELECT COUNT(*) AS n FROM comments WHERE post_id = ?', p.id);
   return {
     id: p.id, user_id: p.user_id, type: p.type, body: p.body || '',
     media: safeJson(p.media, []), hashtags: p.hashtags || '', audience: p.audience,
-    status: p.status, likes: p.likes_count, views: p.views_count, liked,
+    status: p.status, likes: p.likes_count, views: p.views_count, liked, reactions, my_reaction: myReaction,
+    comments_count: cc ? cc.n : 0,
+    feeling: p.feeling || '', location_tag: p.location_tag || '', tagged: p.tagged || '',
     created_at: p.created_at, updated_at: p.updated_at,
     author: author ? publicUser(author) : null,
     boosted: !!D.get('SELECT 1 AS x FROM boosts WHERE post_id = ? AND is_active = 1 AND ends_at > ?', p.id, U.nowISO()),
@@ -177,9 +185,58 @@ function coinUsd() { return numSetting('coin_usd_rate', 0.001); }        // USD 
 function usdBdt() { return numSetting('usd_bdt_rate', 120); }
 function coinsToCents(coins) { return Math.round(coins * coinUsd() * 100); }
 
+/* ---------------- content detection (admin-configurable) ---------------- */
+function detectBadContent(text) {
+  const s = D.settings();
+  if (String(s.content_detect_enabled) !== '1') return null;
+  const t = String(text || '');
+  if (!t.trim()) return null;
+  const flat = t.replace(/[\s\-_.]/g, '');
+  if (String(s.content_detect_phone) === '1' && /(?:01[3-9]\d{8}|\+?8801[3-9]\d{8})/.test(flat)) return 'phone number';
+  if (String(s.content_detect_email) === '1' && /[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/.test(t)) return 'email address';
+  if (String(s.content_detect_url) === '1' && /(https?:\/\/|www\.|[A-Za-z0-9-]+\.(?:com|net|org|info|xyz|me|io|tk|cc|co|link)\b)/i.test(t)) return 'outside link';
+  if (String(s.content_detect_words) === '1') {
+    const lower = t.toLowerCase();
+    const hit = String(s.content_blocked_words || '').split(',').map((w) => w.trim().toLowerCase()).filter(Boolean).find((w) => lower.includes(w));
+    if (hit) return 'blocked word';
+  }
+  const langs = String(s.content_blocked_languages || '').split(',').map((x) => x.trim().toLowerCase()).filter(Boolean);
+  if (langs.length) {
+    if (langs.includes('bengali') && /[\u0980-\u09FF]/.test(t)) return 'blocked language';
+    if (langs.includes('hindi') && /[\u0900-\u097F]/.test(t)) return 'blocked language';
+    if (langs.includes('arabic') && /[\u0600-\u06FF]/.test(t)) return 'blocked language';
+    if (langs.includes('english') && /[A-Za-z]/.test(t) && !/[^\x00-\x7F]/.test(t)) return 'blocked language';
+  }
+  return null;
+}
+
+/** Checks user content; blocks + warns + auto-bans on Nth warning. Throws 422 with the warning text. */
+function contentGuard(user, fields, ip) {
+  for (const f of fields) {
+    const reason = detectBadContent(f);
+    if (!reason) continue;
+    const max = Math.max(1, numSetting('content_max_warnings', 3));
+    const resetDays = numSetting('content_warning_reset_days', 30);
+    let count = user.warning_count || 0;
+    const last = user.warning_at ? new Date(user.warning_at).getTime() : 0;
+    if (count > 0 && resetDays > 0 && last && Date.now() - last > resetDays * 86400e3) count = 0;
+    count += 1;
+    const ban = count >= max && flag('content_auto_ban');
+    D.run('UPDATE users SET warning_count = ?, warning_at = ?, is_banned = CASE WHEN ? = 1 THEN 1 ELSE is_banned END WHERE id = ?',
+      count, U.nowISO(), ban ? 1 : 0, user.id);
+    D.audit('system:content-guard', user.id, ban ? 'user.auto_ban' : 'content.warning', 'user', String(user.id), { reason, warning: count, content: String(f).slice(0, 200) }, ip || '');
+    if (ban) {
+      D.run('DELETE FROM sessions WHERE user_id = ? AND kind = ?', user.id, 'user');
+      throw err(403, 'Your account has been permanently banned');
+    }
+    const tpl = setting('content_warn_template', 'Please do not share contact details, links or prohibited content.');
+    throw err(422, `⚠️ Warning ${count}/${max}: ${reason}. ${tpl}`);
+  }
+}
+
 module.exports = {
   ApiError, err, route, routes, match, parseCookies, setCookie, addCookie, makeCookie, createSession, readSession,
   requireUser, requireFemale, requireAdmin, requireModule, adminModules, limit, publicUser, selfUser, postOut,
   safeJson, numSetting, setting, flag, featureEnabled, coinUsd, usdBdt, coinsToCents, SUPER,
-  USER_SESSION, ADMIN_SESSION,
+  detectBadContent, contentGuard, USER_SESSION, ADMIN_SESSION,
 };
