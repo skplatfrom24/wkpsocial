@@ -37,6 +37,8 @@ CREATE TABLE IF NOT EXISTS users (
   premium_plan TEXT,
   premium_until TEXT,
   is_banned INTEGER NOT NULL DEFAULT 0,
+  warning_count INTEGER NOT NULL DEFAULT 0,
+  warning_at TEXT,
   online INTEGER NOT NULL DEFAULT 0,
   last_seen TEXT,
   created_at TEXT NOT NULL
@@ -71,6 +73,9 @@ CREATE TABLE IF NOT EXISTS posts (
   body TEXT DEFAULT '',
   media TEXT DEFAULT '[]',
   hashtags TEXT DEFAULT '',
+  feeling TEXT DEFAULT '',
+  location_tag TEXT DEFAULT '',
+  tagged TEXT DEFAULT '',
   audience TEXT DEFAULT 'public',
   status TEXT NOT NULL DEFAULT 'published',
   likes_count INTEGER NOT NULL DEFAULT 0,
@@ -82,9 +87,16 @@ CREATE TABLE IF NOT EXISTS posts (
 CREATE INDEX IF NOT EXISTS idx_posts_user ON posts(user_id);
 CREATE INDEX IF NOT EXISTS idx_posts_type ON posts(type, status, created_at);
 CREATE TABLE IF NOT EXISTS likes (
-  post_id INTEGER NOT NULL, user_id INTEGER NOT NULL, created_at TEXT NOT NULL,
+  post_id INTEGER NOT NULL, user_id INTEGER NOT NULL, reaction TEXT NOT NULL DEFAULT 'like',
+  created_at TEXT NOT NULL,
   PRIMARY KEY(post_id, user_id)
 );
+CREATE TABLE IF NOT EXISTS comments (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  post_id INTEGER NOT NULL, user_id INTEGER NOT NULL, body TEXT NOT NULL,
+  created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_comments_post ON comments(post_id, created_at);
 CREATE TABLE IF NOT EXISTS follows (
   follower_id INTEGER NOT NULL, following_id INTEGER NOT NULL, created_at TEXT NOT NULL,
   PRIMARY KEY(follower_id, following_id)
@@ -341,7 +353,7 @@ const DEFAULT_SETTINGS = {
   referral_reward_coins: '200', referral_join_coins: '50',
   install_bonus_enabled: '1', install_bonus_coins: '100',
   feature_shopping: '1', feature_gaming: '1', feature_live: '1', feature_reels: '1',
-  feature_calls: '1', feature_premium: '1', feature_chat: '1',
+
   real_money_games: '0',
   maintenance_mode: '0',
   footer_text: 'SKP — Shahin Khan Platform. All rights reserved.',
