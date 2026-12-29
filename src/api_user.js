@@ -26,6 +26,7 @@ route('GET', '/api/config', (ctx) => {
       chat: C.flag('feature_chat'), real_money_games: C.flag('real_money_games'),
       install_bonus: C.flag('install_bonus_enabled'), maintenance: C.flag('maintenance_mode'),
     },
+    boost_packages: [1, 2, 3].map((i) => ({ package: i, coins: C.numSetting(`boost_pkg${i}_coins`, 100), hours: C.numSetting(`boost_pkg${i}_hours`, 24) })),
     rates: {
       coin_usd: C.coinUsd(), usd_bdt: C.usdBdt(),
       coins_per_usd: Math.round(1 / C.coinUsd()),

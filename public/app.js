@@ -874,9 +874,9 @@
       <div class="card list">${(d.items || []).map((l) => `<a class="lrow" href="#/live/${l.id}"><div><b>🔴 ${esc(l.title || 'Live now')}</b><small>${esc(l.creator_name || '')} · 👁 ${num(l.viewers)}</small></div><span class="tag">Join</span></a>`).join('') || emptyNote('No live streams right now.', '📡')}</div>`;
     shell(html, 'home');
   }
-  async function startLive() {
+  async function startLive(title) {
     try {
-      await api('/api/live/start', { method: 'POST', body: { title: 'Live on SKP' } });
+      await api('/api/live/start', { method: 'POST', body: { title: title || 'Live on SKP' } });
       toast('You are live!'); loadLive();
     } catch (err) { toast(err.message, true); }
   }
@@ -1203,7 +1203,7 @@
     },
     'game-open': (el) => openGame(el.dataset.key),
     'game-play': (el) => playGame(el.dataset.key),
-    'live-start': () => startLive((qs('#live-title') && qs('#live-title').value.trim()) || 'Live on SKP'),
+    'live-start': () => { const t = (qs('#live-title') && qs('#live-title').value.trim()) || 'Live on SKP'; closeSheet(); startLive(t); },
     'live-end': async (el) => {
       try { await api('/api/live/' + el.dataset.id + '/end', { method: 'POST' }); toast('Stream ended'); loadLive(); }
       catch (e) { toast(e.message, true); }
