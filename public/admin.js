@@ -847,7 +847,9 @@
     ['Branding & Text', /^(app_|tagline|footer_text|terms_html|privacy_html|logo_url|login_logo_url|signup_logo_url|home_logo_url|favicon_url|android_|support_)/],
     ['Theme & Defaults', /^(theme_|default_)/],
     ['Features & Permissions', /^(feature_|perm_|maintenance_|real_money)/],
-    ['Money, Calls & Rates', /^(coin_|usd_|call_|min_|withdraw_|creator_|commission_|video_|gift_|boost_)/],
+    ['Money, Calls & Rates', /^(coin_|usd_|call_|min_|withdraw_|creator_|commission_|video_|gift_)/],
+    ['Boost & Reactions', /^(boost_|reaction_|comment_)/],
+    ['Content Detection & Bans', /^(content_)/],
     ['Bonuses & Referral', /^(welcome_|referral_|install_)/]
   ];
 
