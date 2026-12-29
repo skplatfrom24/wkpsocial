@@ -58,7 +58,7 @@
     setTimeout(() => el.remove(), 3100);
   }
   function sheet(html) {
-    modalHost.innerHTML = '<div class="sheet-backdrop" data-close="1"></div><div class="sheet" role="dialog" aria-modal="true">' + html + '</div>';
+    modalHost.innerHTML = '<div class="sheet-backdrop" data-close="1"><div class="sheet" role="dialog" aria-modal="true">' + html + '</div></div>';
     document.body.classList.add('locked');
   }
   function closeSheet() { modalHost.innerHTML = ''; document.body.classList.remove('locked'); }
