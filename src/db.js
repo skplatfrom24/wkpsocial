@@ -307,6 +307,18 @@ CREATE TABLE IF NOT EXISTS installs (
 );
 `);
 
+/* ---- lightweight migrations for existing installs ---- */
+(function migrate() {
+  const cols = (t) => db.prepare(`PRAGMA table_info(${t})`).all().map((c) => c.name);
+  const add = (t, c, ddl) => { if (!cols(t).includes(c)) db.exec(`ALTER TABLE ${t} ADD COLUMN ${ddl}`); };
+  add('users', 'warning_count', 'warning_count INTEGER NOT NULL DEFAULT 0');
+  add('users', 'warning_at', 'warning_at TEXT');
+  add('likes', 'reaction', "reaction TEXT NOT NULL DEFAULT 'like'");
+  add('posts', 'feeling', "feeling TEXT NOT NULL DEFAULT ''");
+  add('posts', 'location_tag', "location_tag TEXT NOT NULL DEFAULT ''");
+  add('posts', 'tagged', "tagged TEXT NOT NULL DEFAULT ''");
+})();
+
 /* ------------------------------ helpers ------------------------------ */
 function run(sql, ...params) { return db.prepare(sql).run(...params); }
 function get(sql, ...params) { return db.prepare(sql).get(...params); }
@@ -352,7 +364,19 @@ const DEFAULT_SETTINGS = {
   welcome_bonus_coins: '50',
   referral_reward_coins: '200', referral_join_coins: '50',
   install_bonus_enabled: '1', install_bonus_coins: '100',
-  feature_shopping: '1', feature_gaming: '1', feature_live: '1', feature_reels: '1',
+  feature_calls: '1', feature_premium: '1', feature_chat: '1', feature_boost: '1',
+  boost_cost_coins: '100', boost_hours: '24', boost_reach_multiplier: '5',
+  boost_pkg1_coins: '50', boost_pkg1_hours: '1',
+  boost_pkg2_coins: '100', boost_pkg2_hours: '3',
+  boost_pkg3_coins: '500', boost_pkg3_hours: '24',
+  reaction_coin_deduction: '1', reaction_coin_cost: '1', reaction_creator_pct: '60',
+  comment_coin_deduction: '0', comment_coin_cost: '1', comment_creator_pct: '60',
+  content_detect_enabled: '1', content_detect_phone: '1', content_detect_email: '1',
+  content_detect_url: '1', content_detect_words: '1',
+  content_blocked_words: 'whatsapp,telegram,imo,call me on,my number,email me',
+  content_blocked_languages: '',
+  content_max_warnings: '3', content_auto_ban: '1', content_warning_reset_days: '30',
+  content_warn_template: 'Please do not share contact details, links or prohibited content.',
 
   real_money_games: '0',
   maintenance_mode: '0',
