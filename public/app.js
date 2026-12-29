@@ -949,11 +949,14 @@
   }
   function maybeInstallPopup() {
     if (isStandalone() || S.hideInstall || localStorage.getItem('skp_install_prompt') === '1') return;
-    const delayed = Number(sessionCount());
-    if (delayed > 0) return;
-    setTimeout(showInstallPopup, 4000);
+    if (S.installScheduled) return;
+    try {
+      if (sessionStorage.getItem('skp_install_seen') === '1') return;
+      sessionStorage.setItem('skp_install_seen', '1');
+    } catch (e) {}
+    S.installScheduled = true;
+    setTimeout(showInstallPopup, 1200);
   }
-  function sessionCount() { try { let c = Number(sessionStorage.getItem('skp_s') || 0) + 1; sessionStorage.setItem('skp_s', String(c)); return c; } catch (e) { return 1; } }
   function showInstallPopup() {
     if (isStandalone()) return;
     let left = 4;
@@ -962,7 +965,7 @@
       <h3>${esc(S.cfg.app.install_popup_title || 'Install SKP App')}</h3>
       <p>${esc(S.cfg.app.install_popup_text || 'Faster, full-screen and works offline.')}</p>
       <ul class="ip-list"><li>⚡ Instant access from your home screen</li><li>🔔 Notifications &amp; updates</li><li>📶 Works with weak network</li></ul>
-      <button class="btn-primary" id="ip-install" disabled>Install Now (${left})</button>
+      <button class="btn-primary" id="ip-install" data-act="install-now" disabled>Install Now (${left})</button>
       <button class="link" data-act="ip-close">Not now</button>
     </div>`;
     const btn = qs('#ip-install');
@@ -1138,7 +1141,7 @@
     'ad-click': (el) => { api('/api/ads/' + el.dataset.id + '/click', { method: 'POST' }).catch(() => {}); },
     'ad-cta': (el) => { api('/api/ads/' + el.dataset.id + '/click', { method: 'POST' }).catch(() => {}); if (el.dataset.url) window.open(el.dataset.url, '_blank', 'noopener'); },
     'install-now': () => doInstall(),
-    'ip-close': () => { localStorage.setItem('skp_install_prompt', '1'); closeSheet(); },
+    'ip-close': () => { if (window.__ipTimer) clearInterval(window.__ipTimer); closeSheet(); },
     'reel-filter': (el) => { reelFilter = el.dataset.v; loadReels(); },
   };
   document.addEventListener('click', (e) => {
@@ -1214,8 +1217,8 @@
     try { S.cfg = await api('/api/config'); } catch (e) { root.innerHTML = '<div class="empty"><p>SKP is starting…</p></div>'; return; }
     applyTheme();
     try { const d = await api('/api/auth/me'); S.me = d.user; } catch (e) { S.me = null; }
-    if (!S.me) { renderAuth(); return; }
-    if (!silent) maybeInstallPopup();
+    if (!S.me) { renderAuth(); maybeInstallPopup(); return; }
+    maybeInstallPopup();
     render();
   }
   function applyTheme() {
