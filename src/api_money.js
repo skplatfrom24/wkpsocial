@@ -423,13 +423,21 @@ route('POST', '/api/posts/:id/boost', (ctx) => {
   const post = D.get('SELECT * FROM posts WHERE id = ?', U.int(ctx.params.id));
   if (!post) throw err(404, 'Post not found');
   if (post.user_id !== u.id) throw err(403, 'You can only boost your own post');
-  const cost = C.numSetting('boost_cost_coins', 100);
-  const hours = C.numSetting('boost_hours', 24);
+  if (!C.flag('feature_boost')) throw err(403, 'Boost is currently disabled');
+  // packages: 1 = boost_pkg1_coins/boost_pkg1_hours, 2, 3; falls back to legacy single settings
+  const pkg = U.int((ctx.body || {}).package, 0);
+  let cost = C.numSetting('boost_cost_coins', 100);
+  let hours = C.numSetting('boost_hours', 24);
+  if (pkg >= 1 && pkg <= 3) {
+    cost = C.numSetting(`boost_pkg${pkg}_coins`, cost);
+    hours = C.numSetting(`boost_pkg${pkg}_hours`, hours);
+  }
+  if (!(cost > 0) || !(hours > 0)) throw err(400, 'Boost package is not configured');
   if (u.coins < cost) throw err(400, `Boost costs ${cost} coins. Please buy coins.`);
   const ends = new Date(Date.now() + hours * 3600e3).toISOString();
   D.tx(() => {
     D.moveCoins(u.id, -cost, 'boost', 'post:' + post.id, { hours });
     D.run('INSERT INTO boosts(post_id,user_id,coins_spent,starts_at,ends_at,is_active) VALUES (?,?,?,?,?,1)', post.id, u.id, cost, U.nowISO(), ends);
   });
-  return { ok: true, until: ends, cost };
+  return { ok: true, until: ends, cost, hours };
 });
