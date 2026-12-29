@@ -222,12 +222,14 @@ route('GET', '/api/feed', (ctx) => {
     else if (filter === 'popular') sql += ' ORDER BY p.views_count DESC, p.created_at DESC';
     else sql += ' ORDER BY p.created_at DESC, p.likes_count DESC';
   } else {
-    if (viewer && viewer.gender === 'female') {
-      sql += " AND (u.gender = 'female')";
-    } else {
-      sql += " AND u.gender = 'female'";
-    }
-    sql += ' ORDER BY p.created_at DESC';
+    sql += " AND (u.gender = 'female')";
+    if (viewer && viewer.gender === 'female') sql += " AND (p.audience != 'private' OR p.user_id = ?)";
+    else if (viewer) sql += " AND p.audience != 'private'";
+    else sql += " AND p.audience = 'public'";
+    if (kind !== 'home') args.push(viewer ? viewer.id : 0);
+    // boosted posts first (active boost), then newest
+    sql += ' ORDER BY (SELECT COUNT(*) FROM boosts b WHERE b.post_id = p.id AND b.is_active = 1 AND b.ends_at > ?) DESC, p.created_at DESC';
+    args.push(now);
   }
   sql += ' LIMIT ? OFFSET ?';
   args.push(limit, offset);
@@ -258,11 +260,15 @@ route('POST', '/api/posts', (ctx) => {
   if (type === 'text' && !body) throw err(400, 'Write something to post');
   if ((type === 'photo' || type === 'video' || type === 'reel') && !media.length) throw err(400, `Please add at least one ${type === 'photo' ? 'photo' : 'video'}`);
   if (type === 'reel' && !C.flag('feature_reels')) throw err(403, 'Reels are currently disabled');
+  const feeling = U.str(b.feeling, 40);
+  const location_tag = U.str(b.location_tag, 120);
+  const tagged = U.str(b.tagged, 300);
+  C.contentGuard(u, [body, feeling, location_tag, tagged], ctx.ip);
   const hashtags = [...new Set((body.match(/#[\p{L}\p{N}_]+/gu) || []).map((h) => h.toLowerCase()))].join(' ') || U.str(b.hashtags, 200);
-  const audience = ['public', 'followers'].includes(b.audience) ? b.audience : 'public';
+  const audience = ['public', 'followers', 'private'].includes(b.audience) ? b.audience : 'public';
   const now = U.nowISO();
-  const r = D.run(`INSERT INTO posts(user_id,type,body,media,hashtags,audience,status,created_at)
-    VALUES (?,?,?,?,?,?,'published',?)`, u.id, type, body, JSON.stringify(media), hashtags, audience, now);
+  const r = D.run(`INSERT INTO posts(user_id,type,body,media,hashtags,audience,feeling,location_tag,tagged,status,created_at)
+    VALUES (?,?,?,?,?,?,?,?,?,'published',?)`, u.id, type, body, JSON.stringify(media), hashtags, audience, feeling, location_tag, tagged, now);
   const post = D.get('SELECT * FROM posts WHERE id = ?', Number(r.lastInsertRowid));
   return { post: C.postOut(post, u) };
 });
@@ -273,6 +279,7 @@ route('PATCH', '/api/posts/:id', (ctx) => {
   if (!post) throw err(404, 'Post not found');
   if (post.user_id !== u.id) throw err(403, 'You can only edit your own post');
   const body = U.str((ctx.body || {}).body, 5000);
+  C.contentGuard(u, [body], ctx.ip);
   D.run('UPDATE posts SET body = ?, updated_at = ? WHERE id = ?', body, U.nowISO(), post.id);
   return { post: C.postOut(D.get('SELECT * FROM posts WHERE id = ?', post.id), u) };
 });
@@ -284,6 +291,7 @@ route('DELETE', '/api/posts/:id', (ctx) => {
   if (post.user_id !== u.id && u.role !== 'admin') throw err(403, 'Not your post');
   D.run('DELETE FROM posts WHERE id = ?', post.id);
   D.run('DELETE FROM likes WHERE post_id = ?', post.id);
+  D.run('DELETE FROM comments WHERE post_id = ?', post.id);
   return { ok: true };
 });
 
