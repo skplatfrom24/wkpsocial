@@ -295,25 +295,78 @@ route('DELETE', '/api/posts/:id', (ctx) => {
   return { ok: true };
 });
 
+const REACTION_ICONS = { like: '❤️', love: '😍', haha: '😂', wow: '😮', sad: '😢', angry: '😡' };
+
 route('POST', '/api/posts/:id/like', (ctx) => {
   const u = requireUser(ctx);
   const post = D.get('SELECT * FROM posts WHERE id = ?', Number(ctx.params.id));
   if (!post || post.status !== 'published') throw err(404, 'Post not found');
-  const existing = D.get('SELECT 1 AS x FROM likes WHERE post_id = ? AND user_id = ?', post.id, u.id);
+  const wanted = String((ctx.body || {}).reaction || 'like').toLowerCase();
+  const reaction = REACTION_ICONS[wanted] ? wanted : 'like';
+  const existing = D.get('SELECT reaction FROM likes WHERE post_id = ? AND user_id = ?', post.id, u.id);
+  let liked = true;
+  let charged = 0;
   if (existing) {
-    D.tx(() => {
-      D.run('DELETE FROM likes WHERE post_id = ? AND user_id = ?', post.id, u.id);
-      D.run('UPDATE posts SET likes_count = MAX(likes_count - 1, 0) WHERE id = ?', post.id);
-    });
+    if ((existing.reaction || 'like') === reaction) {
+      liked = false;
+      D.tx(() => {
+        D.run('DELETE FROM likes WHERE post_id = ? AND user_id = ?', post.id, u.id);
+        D.run('UPDATE posts SET likes_count = MAX(likes_count - 1, 0) WHERE id = ?', post.id);
+      });
+    } else {
+      D.run('UPDATE likes SET reaction = ? WHERE post_id = ? AND user_id = ?', reaction, post.id, u.id);
+    }
   } else {
+    const cost = Math.max(0, C.numSetting('reaction_coin_cost', 1));
+    const charge = u.gender === 'male' && post.user_id !== u.id && C.flag('reaction_coin_deduction') && cost > 0;
+    if (charge && u.coins < cost) throw err(400, 'Not enough coins');
     D.tx(() => {
-      D.run('INSERT INTO likes(post_id,user_id,created_at) VALUES (?,?,?)', post.id, u.id, U.nowISO());
+      D.run('INSERT INTO likes(post_id,user_id,reaction,created_at) VALUES (?,?,?,?)', post.id, u.id, reaction, U.nowISO());
       D.run('UPDATE posts SET likes_count = likes_count + 1 WHERE id = ?', post.id);
-      if (post.user_id !== u.id) D.notify(post.user_id, 'New like', `${u.name} liked your post.`, 'like', `/#/p/${post.id}`);
+      if (charge) {
+        D.moveCoins(u.id, -cost, 'reaction', 'post:' + post.id, { reaction, author: post.user_id });
+        charged = cost;
+        const pct = C.numSetting('reaction_creator_pct', 60);
+        D.creditEarningsMicros(post.user_id, Math.round(cost * C.coinUsd() * 1e5 * pct / 100), 'reaction_earning', 'post:' + post.id, { reaction, from_id: u.id });
+      }
+      if (post.user_id !== u.id) D.notify(post.user_id, `${REACTION_ICONS[reaction]} New reaction`, `${u.name} reacted ${REACTION_ICONS[reaction]} on your post.`, 'reaction', `/#/p/${post.id}`);
     });
   }
   const p = D.get('SELECT likes_count FROM posts WHERE id = ?', post.id);
-  return { liked: !existing, likes: p.likes_count };
+  return { liked, reaction: liked ? reaction : null, likes: p.likes_count, charged };
+});
+
+/* ---- comments (male comment coin deduction configurable by admin) ---- */
+route('GET', '/api/posts/:id/comments', (ctx) => {
+  const post = D.get('SELECT id FROM posts WHERE id = ?', Number(ctx.params.id));
+  if (!post) throw err(404, 'Post not found');
+  const rows = D.all('SELECT c.*, u.name AS author_name, u.avatar_url AS author_avatar FROM comments c JOIN users u ON u.id = c.user_id WHERE c.post_id = ? ORDER BY c.id DESC LIMIT 100', post.id);
+  return { items: rows.map((c) => ({ id: c.id, post_id: c.post_id, user_id: c.user_id, body: c.body, created_at: c.created_at, author: { id: c.user_id, name: c.author_name, avatar_url: c.author_avatar } })) };
+});
+
+route('POST', '/api/posts/:id/comments', (ctx) => {
+  const u = requireUser(ctx);
+  const post = D.get('SELECT * FROM posts WHERE id = ?', Number(ctx.params.id));
+  if (!post || post.status !== 'published') throw err(404, 'Post not found');
+  const body = U.str((ctx.body || {}).body, 1000);
+  if (!body.trim()) throw err(400, 'Write a comment');
+  C.contentGuard(u, [body], ctx.ip);
+  const cost = Math.max(0, C.numSetting('comment_coin_cost', 1));
+  const charge = u.gender === 'male' && post.user_id !== u.id && C.flag('comment_coin_deduction') && cost > 0;
+  if (charge && u.coins < cost) throw err(400, 'Not enough coins');
+  let id = 0;
+  D.tx(() => {
+    const r = D.run('INSERT INTO comments(post_id,user_id,body,created_at) VALUES (?,?,?,?)', post.id, u.id, body, U.nowISO());
+    id = Number(r.lastInsertRowid);
+    if (charge) {
+      D.moveCoins(u.id, -cost, 'comment', 'post:' + post.id, { author: post.user_id });
+      const pct = C.numSetting('comment_creator_pct', 60);
+      D.creditEarningsMicros(post.user_id, Math.round(cost * C.coinUsd() * 1e5 * pct / 100), 'comment_earning', 'post:' + post.id, { from_id: u.id });
+    }
+    if (post.user_id !== u.id) D.notify(post.user_id, '💬 New comment', `${u.name}: ${body.slice(0, 80)}`, 'comment', `/#/p/${post.id}`);
+  });
+  const cc = D.get('SELECT COUNT(*) AS n FROM comments WHERE post_id = ?', post.id);
+  return { ok: true, id, comments_count: cc.n };
 });
 
 route('POST', '/api/posts/:id/view', (ctx) => {
