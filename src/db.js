@@ -365,6 +365,7 @@ const DEFAULT_SETTINGS = {
   welcome_bonus_coins: '50',
   referral_reward_coins: '200', referral_join_coins: '50',
   install_bonus_enabled: '1', install_bonus_coins: '100',
+  feature_shopping: '1', feature_gaming: '1', feature_live: '1', feature_reels: '1',
   feature_calls: '1', feature_premium: '1', feature_chat: '1', feature_boost: '1',
   boost_cost_coins: '100', boost_hours: '24', boost_reach_multiplier: '5',
   boost_pkg1_coins: '50', boost_pkg1_hours: '1',
